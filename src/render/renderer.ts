@@ -1,3 +1,4 @@
+import { drawResourceArt, drawResourceGround, drawWonderArt, drawWonderGround } from './landmarks2d';
 import { CIV_BY_ID } from '../data/civs';
 import type { ImprovementId } from '../data/improvements';
 import { RESOURCE_BY_ID } from '../data/resources';
@@ -244,7 +245,23 @@ export class Renderer implements MapView {
 
     // recursos e maravilhas
     if (detail) {
-      for (const i of visibleIdx) this.drawTileIcons(state.map.tiles[i], tileCenter(state, i), cam.zoom, overlay.revealAll ? undefined : techs);
+      const known = overlay.revealAll ? undefined : techs;
+      const cityAt = new Set(state.cities.map((c) => c.pos));
+      for (const i of visibleIdx) {
+        const t = state.map.tiles[i];
+        const c = tileCenter(state, i);
+        if (t.wonder) {
+          drawWonderGround(ctx, c.x, c.y);
+          drawWonderArt(ctx, t.wonder, c.x, c.y, (k) => tileRand(i, 600 + k));
+        } else if (!cityAt.has(i) && !t.district) {
+          const r = visibleResource(t, known);
+          if (r) {
+            drawResourceGround(ctx, r, c.x, c.y, (k) => tileRand(i, 600 + k));
+            drawResourceArt(ctx, r, c.x, c.y, (k) => tileRand(i, 600 + k));
+          }
+        }
+      }
+      for (const i of visibleIdx) this.drawTileIcons(state.map.tiles[i], tileCenter(state, i), cam.zoom, known, true);
     }
 
     // névoa: explorado mas não visível
@@ -389,6 +406,21 @@ export class Renderer implements MapView {
         ctx.moveTo(c.x + 10, c.y);
         ctx.lineTo(c.x - 10, c.y + 18);
         ctx.stroke();
+      }
+    }
+  }
+
+  /** Chão próprio dos hexágonos de recurso e de maravilha natural (camada do chão do 3D). */
+  private drawLandmarkGround(state: GameState, idxs: number[], overlay: Overlay): void {
+    const techs = overlay.revealAll ? undefined : state.players[state.currentPlayer]?.techs;
+    const cityAt = new Set(state.cities.map((c) => c.pos));
+    for (const i of idxs) {
+      const t = state.map.tiles[i];
+      const c = tileCenter(state, i);
+      if (t.wonder) drawWonderGround(this.ctx, c.x, c.y);
+      else if (!cityAt.has(i) && !t.district) {
+        const r = visibleResource(t, techs);
+        if (r) drawResourceGround(this.ctx, r, c.x, c.y, (k) => tileRand(i, 600 + k));
       }
     }
   }
@@ -538,6 +570,7 @@ export class Renderer implements MapView {
         const i = row * state.map.width + col;
         if (isKnown(i)) idxs.push(i);
       }
+      this.drawLandmarkGround(state, idxs, overlay);
       this.drawRoads(state, idxs, isKnown);
       this.drawImprovements(state, idxs, true, farms3d);
       this.drawSettle(state, overlay);
@@ -600,7 +633,7 @@ export class Renderer implements MapView {
           } else this.drawDistrict(t.district, { x: c.x, y: c.y - 10 });
         }
         if (t.builtWonder && !models) this.drawBuiltWonder(t.builtWonder, { x: c.x, y: c.y - 12 }, zoom);
-        if (t.wonder || t.resource) this.drawTileIcons(t, { x: c.x, y: c.y - 8 }, zoom, overlay.revealAll ? undefined : techs);
+        if (t.wonder || t.resource) this.drawTileIcons(t, { x: c.x, y: c.y - (models ? 16 : 8) }, zoom, overlay.revealAll ? undefined : techs, models);
       }
     }
     for (const c of state.camps) {
@@ -830,14 +863,15 @@ export class Renderer implements MapView {
     }
   }
 
-  private drawTileIcons(t: Tile, c: { x: number; y: number }, zoom: number, techs?: readonly string[]): void {
+  private drawTileIcons(t: Tile, c: { x: number; y: number }, zoom: number, techs?: readonly string[], landmarks = false): void {
     const { ctx } = this;
     if (t.wonder) {
       const w = WONDER_BY_ID[t.wonder];
+      // no 3D o próprio marco aparece no hexágono: só uma estrela pequena e o nome
       ctx.fillStyle = 'rgba(255, 210, 80, 0.95)';
       ctx.strokeStyle = '#6b4b00';
       ctx.lineWidth = 1.5;
-      star(ctx, c.x, c.y - 4, 11, 5);
+      star(ctx, c.x, c.y - 4, landmarks ? 6 : 11, 5);
       ctx.fill();
       ctx.stroke();
       if (zoom >= 0.8 && w) {
