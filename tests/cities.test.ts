@@ -156,7 +156,7 @@ describe('cidadãos', () => {
     s.map.tiles[m].resource = 'cotton'; // 2 comida + 3 ouro
     assignCitizens(s, city);
     expect(city.worked).toEqual([m]);
-    city.focus = 'production';
+    city.focus = { production: 1 };
     assignCitizens(s, city);
     expect(city.worked).toEqual([n]);
   });

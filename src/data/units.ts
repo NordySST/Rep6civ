@@ -49,6 +49,8 @@ export interface UnitDef {
   greatPerson?: string;
   /** Exige cidade costeira para produzir. */
   needsCoast?: boolean;
+  /** Unidade que a substitui: some da produção quando o dono já pode fazer a nova. */
+  obsoletedBy?: string;
   description: string;
 }
 
@@ -92,6 +94,7 @@ export const UNITS: Record<string, UnitDef> = {
   },
   warrior: {
     id: 'warrior',
+    obsoletedBy: 'swordsman',
     name: 'Guerreiro',
     class: 'military',
     combat: 'melee',
@@ -104,6 +107,7 @@ export const UNITS: Record<string, UnitDef> = {
   },
   slinger: {
     id: 'slinger',
+    obsoletedBy: 'archer',
     name: 'Fundibulário',
     class: 'military',
     combat: 'ranged',
@@ -118,6 +122,7 @@ export const UNITS: Record<string, UnitDef> = {
   },
   archer: {
     id: 'archer',
+    obsoletedBy: 'line-infantry',
     name: 'Arqueiro',
     class: 'military',
     combat: 'ranged',
@@ -133,6 +138,7 @@ export const UNITS: Record<string, UnitDef> = {
   },
   spearman: {
     id: 'spearman',
+    obsoletedBy: 'musketeer',
     name: 'Lanceiro',
     class: 'military',
     combat: 'melee',
@@ -147,6 +153,7 @@ export const UNITS: Record<string, UnitDef> = {
   },
   swordsman: {
     id: 'swordsman',
+    obsoletedBy: 'musketeer',
     name: 'Espadachim',
     class: 'military',
     combat: 'melee',
@@ -161,6 +168,7 @@ export const UNITS: Record<string, UnitDef> = {
   },
   horseman: {
     id: 'horseman',
+    obsoletedBy: 'tank',
     name: 'Cavaleiro',
     class: 'military',
     combat: 'cavalry',
@@ -248,6 +256,7 @@ export const UNITS: Record<string, UnitDef> = {
   },
   galley: {
     id: 'galley',
+    obsoletedBy: 'caravel',
     name: 'Galé',
     class: 'military',
     combat: 'melee',
@@ -263,6 +272,7 @@ export const UNITS: Record<string, UnitDef> = {
   },
   quadrireme: {
     id: 'quadrireme',
+    obsoletedBy: 'ironclad',
     name: 'Quadrirreme',
     class: 'military',
     combat: 'ranged',
@@ -280,6 +290,7 @@ export const UNITS: Record<string, UnitDef> = {
   },
   musketeer: {
     id: 'musketeer',
+    obsoletedBy: 'line-infantry',
     name: 'Mosqueteiro',
     class: 'military',
     combat: 'melee',
@@ -322,6 +333,7 @@ export const UNITS: Record<string, UnitDef> = {
   },
   caravel: {
     id: 'caravel',
+    obsoletedBy: 'ironclad',
     name: 'Caravela',
     class: 'military',
     combat: 'melee',

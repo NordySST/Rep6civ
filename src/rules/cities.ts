@@ -4,7 +4,7 @@ import { TECH_BY_ID, TECHS } from '../data/techs';
 import { RESOURCE_BY_ID } from '../data/resources';
 import { UNIT_ORDER, UNITS, type UnitDef } from '../data/units';
 import { addYields, emptyYields, type Yields } from '../data/yields';
-import type { City, CityFocus, GameState, ProductionItem, Unit } from '../state/types';
+import type { City, CityFocus, FocusYield, GameState, ProductionItem, Unit } from '../state/types';
 import { distance, neighbors, tilesInRadius } from './hex';
 import { CIVIC_BY_ID } from '../data/civics';
 import { DISTRICT_LIST, DISTRICTS, SPECIALIST_BASE_SLOTS, type DistrictId } from '../data/districts';
@@ -46,12 +46,7 @@ export const FOOD_PER_POP = 2;
 /** Multiplicador ouro/produção ao comprar unidades e edifícios. */
 export const PURCHASE_GOLD_PER_PRODUCTION = 3;
 
-export const FOCUS_LABELS: Record<CityFocus, string> = {
-  balanced: 'Equilibrado',
-  food: 'Comida',
-  production: 'Produção',
-  gold: 'Ouro',
-};
+export const FOCUS_YIELDS: FocusYield[] = ['food', 'production', 'gold', 'science', 'culture', 'faith'];
 
 // ------------------------------------------------------------------ rendimentos
 
@@ -178,14 +173,28 @@ export function workableTiles(state: GameState, city: City): number[] {
   });
 }
 
-function tileScore(y: Yields, focus: CityFocus, surplus: number): number {
-  let food = surplus <= 0 ? 3 : surplus < 2 ? 1.6 : 1;
-  let prod = 1;
-  let gold = 0.5;
-  if (focus === 'food') food += 1.5;
-  if (focus === 'production') prod += 1.5;
-  if (focus === 'gold') gold += 1.5;
-  return y.food * food + y.production * prod + y.gold * gold + (y.science + y.culture + y.faith) * 0.6;
+/**
+ * Valor de um hexágono para os cidadãos. Pesos-base (equilibrado) e, como no original,
+ * cada rendimento priorizado vale bem mais e cada evitado quase nada. Mesmo com comida
+ * evitada, a cidade não passa fome: saldo ≤ 0 mantém a comida valiosa.
+ */
+export function tileScore(y: Yields, focus: CityFocus | undefined, surplus: number): number {
+  const w: Record<FocusYield, number> = { food: surplus < 2 ? 1.6 : 1, production: 1, gold: 0.5, science: 0.6, culture: 0.6, faith: 0.6 };
+  for (const k of FOCUS_YIELDS) {
+    const f = focus?.[k];
+    if (f === 1) w[k] += 2;
+    else if (f === -1) w[k] *= 0.1;
+  }
+  if (surplus <= 0) w.food = Math.max(w.food, 3);
+  return FOCUS_YIELDS.reduce((a, k) => a + y[k] * w[k], 0);
+}
+
+/** Alterna o foco de um rendimento (muta). */
+export function setYieldFocus(city: City, key: FocusYield, value: 1 | -1 | 0): void {
+  const f = { ...(city.focus ?? {}) };
+  if (value) f[key] = value;
+  else delete f[key];
+  city.focus = f;
 }
 
 /**
@@ -409,17 +418,49 @@ export function hasAllTechs(state: GameState, playerId: number): boolean {
 }
 
 /** Itens listados no menu de produção (inclui bloqueados por população, para mostrar o motivo). */
+/** O dono já conhece a tecnologia/cívica exigida (o item foi "liberado"). */
+function unlocked(state: GameState, owner: number, def: { requiresTech?: string; requiresCivic?: string } | undefined): boolean {
+  const p = state.players[owner];
+  if (!def || !p) return false;
+  return (!def.requiresTech || p.techs.includes(def.requiresTech)) && (!def.requiresCivic || p.civics.includes(def.requiresCivic));
+}
+
+/**
+ * Unidade obsoleta para o dono: a substituta já foi liberada e o recurso dela está
+ * disponível (sem o recurso, a antiga continua na lista, como no original).
+ */
+export function isObsoleteUnit(state: GameState, owner: number, id: string): boolean {
+  let next = UNITS[id]?.obsoletedBy;
+  for (let guard = 0; next && guard < 8; guard++) {
+    const n = UNITS[next];
+    if (n && unlocked(state, owner, n) && (!n.requiresResource || ownsResource(state, owner, n.requiresResource))) return true;
+    next = n?.obsoletedBy;
+  }
+  return false;
+}
+
+/**
+ * Itens que aparecem na lista de produção: só o que a pesquisa/cívica já liberou (como no
+ * original), sem unidades obsoletas, sem o que não se produz (grandes personalidades,
+ * compras só com fé) e sem o que a cidade nunca poderá fazer (costa).
+ */
 export function productionOptions(state: GameState, city: City): ProductionItem[] {
-  const units: ProductionItem[] = UNIT_ORDER.filter((id) => UNITS[id]).map((id) => ({ kind: 'unit', id }));
+  const coastal = isCoastalCity(state, city);
+  const units: ProductionItem[] = UNIT_ORDER.filter((id) => {
+    const d = UNITS[id];
+    if (!d || d.barbarianOnly || d.greatPerson || (d.faithCost && !d.cost)) return false;
+    if (d.needsCoast && !coastal) return false;
+    return unlocked(state, city.owner, d) && !isObsoleteUnit(state, city.owner, id);
+  }).map((id) => ({ kind: 'unit', id }));
   const buildings: ProductionItem[] = Object.values(BUILDINGS)
-    .filter((b) => !b.auto && !city.buildings.includes(b.id))
+    .filter((b) => !b.auto && !city.buildings.includes(b.id) && unlocked(state, city.owner, b))
     .filter((b) => (!b.needsRiver || hasFreshWater(state, city)) && (!b.needsCoast || isCoastalCity(state, city)))
     .map((b) => ({ kind: 'building', id: b.id }));
   const districts: ProductionItem[] = DISTRICT_LIST.filter(
-    (d) => !hasDistrict(city, d.id) && !city.queue.some((q) => q.kind === 'district' && q.id === d.id),
+    (d) => unlocked(state, city.owner, d) && !hasDistrict(city, d.id) && !city.queue.some((q) => q.kind === 'district' && q.id === d.id),
   ).map((d) => ({ kind: 'district', id: d.id, cost: districtCost(state, city.owner) }));
-  const wonders: ProductionItem[] = WORLD_WONDERS.filter((w) => !wonderOwner(state, w.id)).map((w) => ({ kind: 'wonder', id: w.id }));
-  const projects: ProductionItem[] = PROJECT_LIST.map((p) => ({ kind: 'project', id: p.id }));
+  const wonders: ProductionItem[] = WORLD_WONDERS.filter((w) => unlocked(state, city.owner, w) && !wonderOwner(state, w.id)).map((w) => ({ kind: 'wonder', id: w.id }));
+  const projects: ProductionItem[] = PROJECT_LIST.filter((p) => unlocked(state, city.owner, p) && (!p.requiresAllTechs || hasAllTechs(state, city.owner))).map((p) => ({ kind: 'project', id: p.id }));
   return [...units, ...buildings, ...districts, ...wonders, ...projects];
 }
 

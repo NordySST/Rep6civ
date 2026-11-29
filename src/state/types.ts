@@ -66,6 +66,8 @@ export interface Unit {
   name?: string;
   /** Religião que o missionário difunde. */
   religion?: string;
+  /** Explorando sozinha: escolhe um destino que revele terreno a cada turno. */
+  exploring?: boolean;
 }
 
 export interface TradeRoute {
@@ -129,7 +131,13 @@ export interface ProductionItem {
   cost?: number;
 }
 
-export type CityFocus = 'balanced' | 'food' | 'production' | 'gold';
+/** Rendimentos que os cidadãos podem priorizar ou evitar. */
+export type FocusYield = 'food' | 'production' | 'gold' | 'science' | 'culture' | 'faith';
+/**
+ * Foco dos cidadãos como no original: cada rendimento pode ser priorizado (1) ou evitado
+ * (−1), vários ao mesmo tempo; ausente = neutro. Vazio = equilibrado.
+ */
+export type CityFocus = Partial<Record<FocusYield, 1 | -1>>;
 
 export interface City {
   id: number;

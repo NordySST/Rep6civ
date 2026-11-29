@@ -53,7 +53,7 @@ export function foundCity(state: GameState, unit: Unit): City {
     progress: {},
     worked: [],
     locked: [],
-    focus: 'balanced',
+    focus: {},
     buildings: [],
     cultureStored: 0,
     cultureTiles: 0,

@@ -856,3 +856,21 @@ html, body { font-family: var(--font-body); font-size: 16px; }
 @media (prefers-reduced-motion: reduce) {
   .leader-say.pop { animation: none; }
 }
+
+/* foco dos cidadãos (prioridades por rendimento) */
+.focus-row { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.focus-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.focus-btn { position: relative; opacity: 0.85; }
+.focus-btn.fav { opacity: 1; border-color: #5fd07a; box-shadow: 0 0 0 2px rgba(95, 208, 122, 0.55) inset; background: rgba(40, 110, 60, 0.55); }
+.focus-btn.avoid { opacity: 1; border-color: #e05a4a; background: rgba(110, 30, 25, 0.55); }
+.focus-btn.avoid::after {
+  content: '';
+  position: absolute;
+  left: 22%;
+  right: 22%;
+  top: 50%;
+  height: 2px;
+  background: #ff8a7a;
+  transform: rotate(-35deg);
+  pointer-events: none;
+}

@@ -1,6 +1,6 @@
 import type { ImprovementId } from '../data/improvements';
 import { UNITS } from '../data/units';
-import type { CityFocus, GameState, ProductionItem, Unit, VictoryType } from '../state/types';
+import type { FocusYield, GameState, ProductionItem, Unit, VictoryType } from '../state/types';
 import { buildImprovement, buildRoad, pillage, PILLAGE_GOLD, removeFeature, repairImprovement } from './builders';
 import { districtCost } from './districts';
 import {
@@ -13,8 +13,11 @@ import {
   setSpecialists,
   toggleWorkedTile,
   type CityEvent,
+  FOCUS_YIELDS,
+  setYieldFocus,
 } from './cities';
 import { canFoundCity, foundCity } from './city';
+import { canExplore, planExploration } from './explore';
 import { runBarbarianTurn } from './barbarians';
 import { checkVictory, playerEra } from './victory';
 import { maintenanceOf } from './economy';
@@ -61,6 +64,7 @@ export type Action =
   | { type: 'skipUnit'; unitId: number }
   | { type: 'fortify'; unitId: number }
   | { type: 'cancelPath'; unitId: number }
+  | { type: 'autoExplore'; unitId: number }
   | { type: 'buildImprovement'; unitId: number; improvement: ImprovementId; tile?: number }
   | { type: 'pillage'; unitId: number }
   | { type: 'repair'; unitId: number }
@@ -74,7 +78,7 @@ export type Action =
   | { type: 'purchaseItem'; cityId: number; item: ProductionItem }
   | { type: 'purchaseTile'; cityId: number; tile: number }
   | { type: 'toggleTile'; cityId: number; tile: number }
-  | { type: 'setFocus'; cityId: number; focus: CityFocus }
+  | { type: 'setFocus'; cityId: number; yield: FocusYield; value: 1 | -1 | 0 }
   | { type: 'setResearch'; kind: TreeKind; id: string }
   | { type: 'setGovernment'; id: string }
   | { type: 'setPolicy'; slot: number; policy: string | null }
@@ -113,7 +117,8 @@ export type GameEvent =
   | { type: 'routeLost'; owner: number; from: number; to: number }
   | { type: 'disbanded'; player: number; unitType: string }
   | { type: 'victory'; player: number; victory: VictoryType }
-  | { type: 'eraChanged'; player: number; era: string };
+  | { type: 'eraChanged'; player: number; era: string }
+  | { type: 'exploreDone'; unitId: number; owner: number };
 
 export interface ActionResult {
   state: GameState;
@@ -159,6 +164,12 @@ export function advanceAlongPath(state: GameState, unit: Unit, events?: GameEven
 export function reduceAction(state: GameState, action: Action, events: GameEvent[]): string | null {
   const fail = (message: string): string => message;
 
+  // qualquer outra ordem dada à unidade interrompe a exploração automática
+  if (action.type !== 'autoExplore' && 'unitId' in action) {
+    const u = findUnit(state, action.unitId);
+    if (u?.exploring && u.owner === state.currentPlayer) delete u.exploring;
+  }
+
   switch (action.type) {
     case 'move': {
       const u = findUnit(state, action.unitId);
@@ -196,6 +207,20 @@ export function reduceAction(state: GameState, action: Action, events: GameEvent
       if (UNITS[u.type].class !== 'military') return fail('Apenas unidades militares podem se fortificar.');
       u.fortified = true;
       delete u.path;
+      break;
+    }
+    case 'autoExplore': {
+      const u = findUnit(state, action.unitId);
+      if (!u || u.owner !== state.currentPlayer) return fail('Unidade inválida.');
+      if (!canExplore(u)) return fail('Só unidades militares exploram sozinhas.');
+      if (!planExploration(state, u)) return fail('Não há mais nada a explorar ao alcance.');
+      u.exploring = true;
+      u.fortified = false;
+      u.skipped = false;
+      const from = u.pos;
+      const trail: number[] = [];
+      advanceAlongPath(state, u, events, trail);
+      if (trail.length) events.push({ type: 'unitMoved', unitId: u.id, from, to: u.pos, trail });
       break;
     }
     case 'cancelPath': {
@@ -263,7 +288,8 @@ export function reduceAction(state: GameState, action: Action, events: GameEvent
     case 'setFocus': {
       const c = state.cities.find((x) => x.id === action.cityId);
       if (!c || c.owner !== state.currentPlayer) return fail('Cidade inválida.');
-      c.focus = action.focus;
+      if (!FOCUS_YIELDS.includes(action.yield)) return fail('Rendimento inválido.');
+      setYieldFocus(c, action.yield, action.value);
       assignCitizens(state, c);
       break;
     }
@@ -490,10 +516,20 @@ export function endTurn(state: GameState): GameEvent[] {
     u.skipped = false;
   }
   for (const u of state.units) {
+    // exploração automática: escolhe um novo destino a cada turno (e ao chegar)
+    if (u.exploring && !planExploration(state, u)) {
+      delete u.exploring;
+      events.push({ type: 'exploreDone', unitId: u.id, owner: u.owner });
+    }
     if (!u.path?.length) continue;
     const from = u.pos;
     const trail: number[] = [];
-    if (advanceAlongPath(state, u, events, trail)) events.push({ type: 'unitMoved', unitId: u.id, from, to: u.pos, trail });
+    let moved = advanceAlongPath(state, u, events, trail);
+    for (let k = 0; k < 3 && u.exploring && u.movesLeft > 0 && !u.path?.length; k++) {
+      if (!planExploration(state, u)) break;
+      moved = advanceAlongPath(state, u, events, trail) || moved;
+    }
+    if (moved) events.push({ type: 'unitMoved', unitId: u.id, from, to: u.pos, trail });
   }
   // movimento automático não conta como ação para a cura do próximo turno
   for (const u of state.units) u.acted = false;
@@ -553,6 +589,6 @@ export function nextHuman(state: GameState): number | null {
 /** Unidades do jogador que ainda esperam ordens neste turno. */
 export function unitsNeedingOrders(state: GameState, playerId: number): Unit[] {
   return state.units.filter(
-    (u) => u.owner === playerId && u.movesLeft > 0 && !u.fortified && !u.skipped && !(u.path && u.path.length),
+    (u) => u.owner === playerId && u.movesLeft > 0 && !u.fortified && !u.skipped && !u.exploring && !(u.path && u.path.length),
   );
 }
