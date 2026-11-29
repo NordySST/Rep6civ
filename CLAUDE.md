@@ -54,13 +54,14 @@ src/
            para cidades do ponto de vista do jogador: lente do colono e avisos),
            unlocks.ts (o que cada tecnologia/cívica libera, derivado dos dados),
            game.ts (novo jogo), actions.ts (redutor de ações + fim de turno).
-  render/  Canvas 2D: camera.ts (transformações/zoom), renderer.ts (arte procedural) e
+  render/  Canvas 2D: camera.ts (transformações/zoom), renderer.ts (arte procedural),
+           landmarks2d.ts (arte e chão dos recursos/maravilhas naturais) e
            view.ts (interface `MapView` comum às visões 2D e 3D).
   render3d/ Visão 3D (three.js, carregada sob demanda): terrain.ts (relevo contínuo e cores a
            partir dos hexágonos), materials.ts (névoa e camada do chão nos shaders),
            world.ts (malhas: terreno em blocos, água, rios, árvores, cidades), models.ts
            (miniaturas low-poly das unidades, `Kit` de primitivas), structures.ts (melhorias,
-           distritos, maravilhas, acampamentos), pack.ts (modelos importados) e renderer3d.ts
+           distritos, maravilhas, acampamentos), landmarks.ts (recursos e maravilhas naturais), pack.ts (modelos importados) e renderer3d.ts
            (câmera inclinada, toque por raio, unidades 3D, figuras em pé); leaders.ts (personagens
            com esqueleto e poses) e leaderScene.ts (tela do líder e retratos).
   ui/      DOM/HUD: app.ts (controlador), input.ts (toque/pinça/arrastar/roda),
@@ -616,6 +617,27 @@ tests/     Vitest para as regras (hex, rng, mapgen, jogo/movimento/névoa, save,
   contato com uma civilização e a guerra declarada contra você abrem a tela do líder
   (`leaderMoments`, depois da reprodução das jogadas e antes das propostas).
 - Testes: `tests/leaders.test.ts` (dados completos, decodificação, pose por direção).
+
+### Visual — Hexágonos de recursos e maravilhas naturais
+
+- Cada recurso (bônus, luxo e estratégico) e cada maravilha natural tem visual próprio no
+  hexágono. Só aparece o que quem joga conhece (`visibleResource` com as tecnologias dele;
+  "Revelar mapa" mostra tudo). Nenhuma regra mudou.
+- 3D (`render3d/landmarks.ts`, parte `landmarks` da visão, refeita pela `landmarkSignature`):
+  cenas em miniatura por recurso — trigal, arrozal, gado, ovelhas, cervos, bananeiras,
+  pedras, cobre, cardume, caranguejos; pimenteiras, vinhedo, incenso, amoreiras com casulos,
+  algodoal, salinas, cristais de gemas, flores de corantes, raposas, ostras com pérolas,
+  âmbar; cavalos (modelo do pack), ferro, salitre, carvão, poça de petróleo, alumínio e
+  urânio com cristais verdes. Com melhoria (exceto fazenda), a cena encolhe para um canto.
+  Maravilhas naturais ganham marcos que ocupam o hexágono: cume dourado, lago espelhado,
+  cânion rubro, árvores ancestrais, terraços com gêiser, recife de corais, monólito negro,
+  dois pilares no mar e véu de gelo. No 3D a estrela e o nome ficam pequenos sobre o marco.
+- Chão próprio (`render/landmarks2d.ts`): `drawResourceGround` tinge o hexágono com cor e
+  padrão do recurso (fileiras, pedriscos, ondinhas) e `drawWonderGround` dá moldura dourada
+  às maravilhas — no 2D e na camada do chão do 3D (`Renderer.drawLandmarkGround`). No 2D,
+  `drawResourceArt`/`drawWonderArt` desenham a arte vetorial de cada um.
+- Testes: `tests/landmarks.test.ts` (toda entrada dos dados tem cena; recursos ocultos
+  ficam fora da cena).
 
 ## Plano das 8 etapas
 

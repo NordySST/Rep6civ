@@ -10,6 +10,7 @@ import { buildCities, buildCitiesPack, buildRivers, buildTerrain, buildTrees, bu
 import { loadPack, type Pack } from './pack';
 import { unitModel, type Model } from './models';
 import { buildStructures, buildStructuresPack, structureSignature } from './structures';
+import { buildLandmarks, landmarkSignature } from './landmarks';
 import { CIV_BY_ID } from '../data/civs';
 import { TERRAINS } from '../data/terrains';
 import { UNITS } from '../data/units';
@@ -64,8 +65,11 @@ export class Renderer3D implements MapView {
     trees?: THREE.Group;
     cities?: THREE.Group;
     structures?: THREE.Object3D | null;
+    landmarks?: THREE.Object3D | null;
   } = {};
   private structSig = '';
+  private landmarkSig = '';
+  private lastReveal = false;
   /** Unidades em miniatura (uma cópia, na volta mais próxima da câmera). */
   private unitLayer = new THREE.Group();
   private unitObjs = new Map<number, { obj: THREE.Group; key: string; x: number; z: number; yaw: number }>();
@@ -159,6 +163,7 @@ export class Renderer3D implements MapView {
       this.terrainSig = -1;
       this.citySig = '';
       this.structSig = '';
+      this.landmarkSig = '';
       this.lastState = undefined;
       this.onChange();
     });
@@ -313,7 +318,7 @@ export class Renderer3D implements MapView {
 
   // ------------------------------------------------------------------ mundo
 
-  private rebuild(state: GameState): void {
+  private rebuild(state: GameState, techs: readonly string[] | undefined): void {
     const sig = TerrainField.signature(state);
     const cities = citySignature(state);
     let changed = false;
@@ -347,10 +352,17 @@ export class Renderer3D implements MapView {
         : buildStructures(this.field!, state, this.mats.trees);
       changed = true;
     }
+    const ls = landmarkSignature(state, techs) + (this.pack ? '|p' : '');
+    if (changed || ls !== this.landmarkSig) {
+      this.landmarkSig = ls;
+      this.disposeGroup(this.parts.landmarks);
+      this.parts.landmarks = buildLandmarks(this.field!, state, this.mats.trees, techs, this.pack);
+      changed = true;
+    }
     if (!changed) return;
     this.world.clear();
     const base = new THREE.Group();
-    for (const p of [this.parts.terrain, this.parts.water, this.parts.rivers, this.parts.trees, this.parts.cities, this.parts.structures]) if (p) base.add(p);
+    for (const p of [this.parts.terrain, this.parts.water, this.parts.rivers, this.parts.trees, this.parts.cities, this.parts.structures, this.parts.landmarks]) if (p) base.add(p);
     this.world.add(base);
     // mapa com volta: cópias vizinhas a leste e oeste
     this.copies = [];
@@ -623,9 +635,10 @@ export class Renderer3D implements MapView {
   // ------------------------------------------------------------------ quadro
 
   draw(state: GameState, cam: Camera, vis: Uint8Array, overlay: Overlay): void {
-    if (state !== this.lastState) {
+    if (state !== this.lastState || !!overlay.revealAll !== this.lastReveal) {
       this.lastState = state;
-      this.rebuild(state);
+      this.lastReveal = !!overlay.revealAll;
+      this.rebuild(state, overlay.revealAll ? undefined : state.players[state.currentPlayer]?.techs);
     }
     this.placeCamera(cam);
     this.updateFog(state, vis, !!overlay.revealAll);
