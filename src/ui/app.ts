@@ -34,7 +34,7 @@ import {
   cityYields,
   citiesNeedingProduction,
   expansionCandidates,
-  FOCUS_LABELS,
+  FOCUS_YIELDS,
   foodSurplus,
   growthThreshold,
   itemCost,
@@ -51,6 +51,7 @@ import {
   turnsToProduce,
   workableTiles,
 } from '../rules/cities';
+import { canExplore } from '../rules/explore';
 import { canFoundCity } from '../rules/city';
 import { rankSites, siteInfo, siteSummary, siteWarnings, type SiteRanking } from '../rules/settle';
 import {
@@ -126,7 +127,7 @@ import { GOVERNMENTS, GOVERNMENT_BY_ID, POLICY_BY_ID, SLOT_LABELS } from '../dat
 import type { ImprovementId } from '../data/improvements';
 import { computeVisibility } from '../rules/visibility';
 import { AUTOSAVE_SLOT, loadFromSlot, readSlotInfo, saveToSlot, SaveError } from '../state/save';
-import type { City, CityFocus, GameState, ProductionItem, Unit } from '../state/types';
+import type { City, FocusYield, GameState, ProductionItem, Unit } from '../state/types';
 import { clear, h } from './dom';
 import { attachInput } from './input';
 import { closeModal, newGameForm, openModal, slotList } from './menus';
@@ -844,6 +845,11 @@ export class App {
       case 'theology':
         if (ev.attacker !== viewer && ev.defender !== viewer) return null;
         return T.theologyMsg(religionLabel(ev.winnerReligion), religionLabel(ev.loserReligion));
+      case 'exploreDone': {
+        if (ev.owner !== viewer) return null;
+        const eu = s.units.find((x) => x.id === ev.unitId);
+        return T.exploreDone(UNITS[eu?.type ?? '']?.name ?? '');
+      }
       case 'disbanded':
         return ev.player === viewer ? T.disbandedMsg(UNITS[ev.unitType]?.name ?? ev.unitType) : null;
       case 'routeCreated':
@@ -1558,10 +1564,27 @@ export class App {
     if (def.class === 'military' && !u.fortified) {
       actions.push(h('button', { class: 'btn', onclick: () => this.dispatch({ type: 'fortify', unitId: u.id }) && this.selectNextUnit() }, '🛡 ' + T.fortify));
     }
-    if (u.path?.length) {
+    if (canExplore(u) && u.owner === s.currentPlayer) {
+      actions.push(
+        u.exploring
+          ? h('button', { class: 'btn', onclick: () => this.dispatch({ type: 'cancelPath', unitId: u.id }) && this.renderHud() }, '✋ ' + T.stopExploring)
+          : h(
+              'button',
+              {
+                class: 'btn',
+                onclick: () => {
+                  if (this.dispatch({ type: 'autoExplore', unitId: u.id })) this.selectNextUnit();
+                },
+              },
+              '🧭 ' + T.autoExplore,
+            ),
+      );
+    }
+    if (u.path?.length && !u.exploring) {
       actions.push(h('button', { class: 'btn', onclick: () => this.dispatch({ type: 'cancelPath', unitId: u.id }) && this.renderHud() }, '✋ ' + T.cancelMove));
     }
     const extraInfo: HTMLElement[] = [];
+    if (u.exploring) extraInfo.push(h('small', { class: 'hint' }, '🧭 ' + T.exploringNow));
     if (def.trader) {
       const dests = tradeDestinations(s, u);
       actions.unshift(
@@ -1799,12 +1822,8 @@ export class App {
             ),
           )
         : []),
-      h(
-        'button',
-        { class: 'btn', onclick: () => this.cycleFocus(c) },
-        `🎯 ${T.focus}: ${FOCUS_LABELS[c.focus]}`,
-      ),
     ];
+    lines.push(this.focusRow(c));
     if (this.pendingBuyTile !== undefined) {
       const cost = tilePurchaseCost(s, c, this.pendingBuyTile);
       const tile = this.pendingBuyTile;
@@ -1830,10 +1849,38 @@ export class App {
     return h('div', { class: 'panel-inner' }, h('div', { class: 'panel-info' }, ...lines), h('div', { class: 'actions' }, ...actions));
   }
 
-  private cycleFocus(c: City): void {
-    const order: CityFocus[] = ['balanced', 'food', 'production', 'gold'];
-    const next = order[(order.indexOf(c.focus) + 1) % order.length];
-    if (this.dispatch({ type: 'setFocus', cityId: c.id, focus: next })) this.renderHud();
+  /**
+   * Foco dos cidadãos como no original: um botão por rendimento; toque = priorizar,
+   * de novo = evitar, de novo = neutro. Vários podem estar ativos ao mesmo tempo.
+   */
+  private focusRow(c: City): HTMLElement {
+    const icons: Record<FocusYield, string> = { food: '🌾', production: '⚒', gold: '🪙', science: '🔬', culture: '🎭', faith: '✨' };
+    const state = (k: FocusYield) => c.focus?.[k] ?? 0;
+    const any = FOCUS_YIELDS.some((k) => state(k));
+    return h(
+      'div',
+      { class: 'focus-row', role: 'group', 'aria-label': T.focus },
+      h('small', { class: 'muted' }, `${T.focus}: ${any ? T.focusCustom : T.focusBalanced}`),
+      h(
+        'div',
+        { class: 'focus-btns' },
+        ...FOCUS_YIELDS.map((k) => {
+          const v = state(k);
+          const next = (v === 0 ? 1 : v === 1 ? -1 : 0) as 1 | -1 | 0;
+          return h(
+            'button',
+            {
+              class: `btn icon focus-btn${v === 1 ? ' fav' : v === -1 ? ' avoid' : ''}`,
+              'aria-pressed': String(v !== 0),
+              'aria-label': `${T.yieldNames[k]}: ${v === 1 ? T.focusFavored : v === -1 ? T.focusAvoided : T.focusNeutral}`,
+              title: `${T.yieldNames[k]} — ${v === 1 ? T.focusFavored : v === -1 ? T.focusAvoided : T.focusNeutral}`,
+              onclick: () => this.dispatch({ type: 'setFocus', cityId: c.id, yield: k, value: next }) && this.renderHud(),
+            },
+            icons[k],
+          );
+        }),
+      ),
+    );
   }
 
   private showProduction(): void {

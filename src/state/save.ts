@@ -143,6 +143,14 @@ export const MIGRATIONS: MigrationTable = {
   }),
   // v8 → v9 (lote B): troca de luxos e acordos de pesquisa; especialistas são opcionais.
   8: (s) => ({ ...s, luxuryDeals: s.luxuryDeals ?? [], researchAgreements: s.researchAgreements ?? [] }),
+  // foco da cidade: de um único modo ('food'…) para prioridades por rendimento
+  9: (s) => ({
+    ...s,
+    cities: (s.cities ?? []).map((c: any) => ({
+      ...c,
+      focus: typeof c.focus === 'string' ? (c.focus === 'balanced' ? {} : { [c.focus]: 1 }) : (c.focus ?? {}),
+    })),
+  }),
 };
 
 export class SaveError extends Error {}

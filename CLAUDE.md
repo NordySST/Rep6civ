@@ -53,6 +53,7 @@ src/
            suseranos, território fechado, eliminação), settle.ts (avaliação de locais
            para cidades do ponto de vista do jogador: lente do colono e avisos),
            unlocks.ts (o que cada tecnologia/cívica libera, derivado dos dados),
+           explore.ts (exploração automática),
            game.ts (novo jogo), actions.ts (redutor de ações + fim de turno).
   render/  Canvas 2D: camera.ts (transformações/zoom), renderer.ts (arte procedural),
            landmarks2d.ts (arte e chão dos recursos/maravilhas naturais) e
@@ -134,7 +135,7 @@ tests/     Vitest para as regras (hex, rng, mapgen, jogo/movimento/névoa, save,
 - Centro: rendimento do terreno sem característica/melhoria, mínimo 2 comida / 1 produção.
   Capital recebe o Palácio (+2 produção, +3 ouro, +2 ciência, +1 cultura, +1 moradia).
 - Cidadãos: 1 por população, trabalham hexágonos do território da cidade até raio 3.
-  Distribuição gulosa (`assignCitizens`) pelo foco (Equilibrado/Comida/Produção/Ouro),
+  Distribuição gulosa (`assignCitizens`) pelo foco (prioridades por rendimento, ver abaixo),
   priorizando comida quando o saldo é baixo; hexágonos fixados (`locked`) vêm primeiro.
 - Comida: cada cidadão come 2. Crescimento em `15 + 8(n−1) + (n−1)^1,5`. Moradia: base 2,
   +3 rio no centro (ou +1 costa), +edifícios; perto do limite o crescimento cai (50%/25%/0).
@@ -638,6 +639,31 @@ tests/     Vitest para as regras (hex, rng, mapgen, jogo/movimento/névoa, save,
   `drawResourceArt`/`drawWonderArt` desenham a arte vetorial de cada um.
 - Testes: `tests/landmarks.test.ts` (toda entrada dos dados tem cena; recursos ocultos
   ficam fora da cena).
+
+### Auto-explorar, produção liberada e foco por rendimento
+
+- **Explorar** (`rules/explore.ts`, ação `autoExplore`; botão 🧭 em unidades militares,
+  inclusive navios): `exploreTargets` busca, entre os hexágonos conhecidos alcançáveis (até
+  30 passos), os que revelam mais terreno inexplorado por passo; `planExploration` traça o
+  caminho. `unit.exploring` (opcional, sem migração): replaneja a cada turno no `endTurn`
+  (e ao chegar, se sobrar movimento), não pede ordens (`unitsNeedingOrders`) e termina com
+  o evento `exploreDone` quando não há mais nada ao alcance. Qualquer outra ordem dada à
+  unidade (mover, fortificar, cancelar…) interrompe.
+- **Produção liberada** (`productionOptions`): só aparecem itens cuja tecnologia/cívica o
+  dono já tem (unidades, edifícios, distritos, maravilhas, projetos); some o que não se
+  produz (grandes personalidades, compras só com fé, bárbaros) e navios em cidade sem
+  costa. Unidades obsoletas (`UnitDef.obsoletedBy`, ex.: guerreiro → espadachim,
+  fundibulário → arqueiro, galé → caravela) somem quando a substituta está liberada **e** o
+  recurso dela está disponível (`isObsoleteUnit`). O que falta por outro motivo (população,
+  recurso, hexágono) continua visível com o motivo.
+- **Foco dos cidadãos como no original**: `city.focus` = prioridade por rendimento
+  (`Partial<Record<FocusYield, 1 | −1>>`: comida, produção, ouro, ciência, cultura, fé;
+  vários ao mesmo tempo; vazio = equilibrado). `tileScore`: priorizado +2 no peso, evitado
+  ×0,1; com saldo de comida ≤ 0 a comida vale pelo menos 3 (não passa fome). Ação
+  `setFocus { yield, value }`; no painel da cidade, 6 botões (toque = priorizar em verde,
+  de novo = evitar em vermelho riscado, de novo = neutro). Save v10 (migração 9→10: foco
+  antigo `'food'|'production'|'gold'` → `{ [rendimento]: 1 }`, `'balanced'` → `{}`).
+- Testes: `tests/explore-production.test.ts`.
 
 ## Plano das 8 etapas
 
