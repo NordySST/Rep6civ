@@ -40,7 +40,9 @@ export interface Overlay {
   /** Textos flutuantes (dano etc.). */
   floaters?: { x: number; y: number; text: string; color: string; alpha: number; size?: number }[];
   /** Unidades destruídas sumindo. */
-  ghosts?: { type: string; owner: number; x: number; y: number; alpha: number }[];
+  ghosts?: { id?: number; type: string; owner: number; x: number; y: number; alpha: number; die?: number }[];
+  /** Gesto atual das unidades (visão 3D anima golpe, disparo e susto). */
+  unitActions?: Map<number, { kind: 'attack' | 'shoot' | 'hit'; t: number }>;
   /** Anéis (cidade fundada, acampamento destruído…) e impactos; `t` em [0,1]. */
   bursts?: { x: number; y: number; color: string; kind: 'ring' | 'impact'; t: number }[];
   /** Fase [0,1) do pulso da unidade selecionada (sem valor = destaque fixo). */

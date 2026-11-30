@@ -6,6 +6,7 @@ triângulos já posados), aqui a malha é indexada e guarda até 4 articulaçõe
 vértice; as poses e animações são feitas em tempo real (three.js SkinnedMesh).
 
 Uso: python3 scripts/convert-leaders.py <pasta-dos-modelos-quaternius> scripts/leaders.json
+     python3 scripts/convert-leaders.py <pasta> scripts/rigs.json public/models rigs   (corpos das unidades)
 
 Vértice (18 bytes): int16 x, y, z (quantizados na caixa) + uint8 r, g, b (sRGB) + uint8
 flag (1 = cor da civilização, 2 = tingido, 3 = cor secundária) + uint8 j0..j3 + uint8 w0..w3
@@ -137,7 +138,8 @@ def convert(path, team, tint, second, recolor, hide=()):
 def main():
     src = Path(sys.argv[1])
     spec = json.loads(Path(sys.argv[2]).read_text())
-    out = Path('public/leaders')
+    out = Path(sys.argv[3] if len(sys.argv) > 3 else 'public/leaders')
+    base = sys.argv[4] if len(sys.argv) > 4 else 'leaders'
     out.mkdir(parents=True, exist_ok=True)
     blob = bytearray()
     manifest = {}
@@ -166,9 +168,9 @@ def main():
         manifest[name] = {'offset': off, 'count': len(verts), 'indexOffset': ioff, 'indexCount': len(index),
                           'index32': i32, 'min': lo, 'max': hi, **skel}
         print(f'{name}: {len(verts)} vértices, {len(index) // 3} triângulos')
-    (out / 'leaders.bin').write_bytes(bytes(blob))
-    (out / 'leaders.json').write_text(json.dumps({'stride': 18, 'models': manifest}, separators=(',', ':')))
-    print(f'leaders.bin: {len(blob) / 1e6:.2f} MB, {len(manifest)} modelos')
+    (out / f'{base}.bin').write_bytes(bytes(blob))
+    (out / f'{base}.json').write_text(json.dumps({'stride': 18, 'models': manifest}, separators=(',', ':')))
+    print(f'{base}.bin: {len(blob) / 1e6:.2f} MB, {len(manifest)} modelos')
 
 
 if __name__ == '__main__':

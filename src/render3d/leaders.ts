@@ -77,19 +77,35 @@ export function decodeLeaders(manifest: LeaderManifest, buf: ArrayBuffer): Leade
   return out;
 }
 
-let loading: Promise<LeaderPack | null> | null = null;
+const loading = new Map<string, Promise<LeaderPack | null>>();
 
-export function loadLeaders(base = './leaders/'): Promise<LeaderPack | null> {
-  loading ??= (async () => {
-    try {
-      const [mr, br] = await Promise.all([fetch(base + 'leaders.json'), fetch(base + 'leaders.bin')]);
-      if (!mr.ok || !br.ok) return null;
-      return decodeLeaders(await mr.json(), await br.arrayBuffer());
-    } catch {
-      return null;
-    }
-  })();
-  return loading;
+/** Baixa um pacote de malhas com esqueleto (`<base><name>.{json,bin}`) uma vez. */
+export function loadSkinPack(base: string, name: string): Promise<LeaderPack | null> {
+  const key = base + name;
+  let p = loading.get(key);
+  if (!p) {
+    p = (async () => {
+      try {
+        const [mr, br] = await Promise.all([fetch(`${base}${name}.json`), fetch(`${base}${name}.bin`)]);
+        if (!mr.ok || !br.ok) return null;
+        return decodeLeaders(await mr.json(), await br.arrayBuffer());
+      } catch {
+        return null;
+      }
+    })();
+    loading.set(key, p);
+  }
+  return p;
+}
+
+let defaultLeaders: Promise<LeaderPack | null> | null = null;
+
+/** Líderes; sem `base`, reaproveita o primeiro carregamento (ex.: o do script de retratos). */
+export function loadLeaders(base?: string): Promise<LeaderPack | null> {
+  if (!base && defaultLeaders) return defaultLeaders;
+  const p = loadSkinPack(base ?? './leaders/', 'leaders');
+  defaultLeaders ??= p;
+  return p;
 }
 
 export interface Rig {

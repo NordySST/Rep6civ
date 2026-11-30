@@ -271,7 +271,7 @@ export class App {
     }
     if (this.dirty && this.state) {
       this.dirty = false;
-      const { unitPositions, projectiles, floaters, ghosts, bursts } = this.fx.frame(now);
+      const { unitPositions, unitActions, projectiles, floaters, ghosts, bursts } = this.fx.frame(now);
       const overlay: Overlay = {
         selectedUnitId: this.selectedUnitId,
         selectedTile: this.selectedTile,
@@ -286,6 +286,7 @@ export class App {
         cityInfo: this.cityInfo(),
         settle: this.placement ? undefined : this.settleOverlay(),
         unitPositions: unitPositions.size ? unitPositions : undefined,
+        unitActions: unitActions.size ? unitActions : undefined,
         floaters,
         projectiles,
         ghosts,
@@ -575,6 +576,8 @@ export class App {
         const heavy = ev.attackerType === 'city' || UNITS[ev.attackerType]?.combat === 'siege';
         let impact: number;
         if (ranged) {
+          // o atirador puxa/gira/mira antes de soltar o projétil
+          if (atkId !== undefined) this.fx.shoot(atkId, Math.max(now, t0 - 260), 640);
           this.fx.projectile(from, c, t0, heavy, heavy ? 380 : 300);
           impact = t0 + (heavy ? 380 : 300);
         } else {

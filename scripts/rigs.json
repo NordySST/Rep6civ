@@ -1,0 +1,12 @@
+{
+  "_doc": "Corpos com esqueleto das unidades 3D (animadas em tempo real). team = cor da civilização; tint = tingido; recolor em RGB linear.",
+  "knight": {"file": "KnightCharacter/SK_KnightCharacter.usda", "tint": ["Armor"]},
+  "horse": {"file": "FarmAnimal/SK_Horse.usda"},
+  "worker": {"file": "UltimateAnimatedCharacter/SK_WorkerMale.usda", "tint": ["Vest"], "recolor": {"Skin": [0.62, 0.36, 0.24], "Face": [0.03, 0.02, 0.02]}},
+  "merchant": {"file": "UltimateAnimatedCharacter/SK_OldClassyMale.usda", "tint": ["Detail"], "recolor": {"Skin": [0.62, 0.36, 0.24], "Face": [0.03, 0.02, 0.02]}},
+  "monk": {"file": "UltimateAnimatedCharacter/SK_KimonoMale.usda", "tint": ["Clothes"], "recolor": {"Skin": [0.62, 0.36, 0.24], "Face": [0.03, 0.02, 0.02]}},
+  "wizard": {"file": "UltimateAnimatedCharacter/SK_Wizard.usda", "tint": ["Clothes"], "recolor": {"Skin": [0.62, 0.36, 0.24], "Face": [0.03, 0.02, 0.02]}},
+  "inquisitor": {"file": "UltimateAnimatedCharacter/SK_Wizard.usda", "team": ["Belt"], "recolor": {"Skin": [0.62, 0.36, 0.24], "Face": [0.03, 0.02, 0.02], "Clothes": [0.03, 0.008, 0.008], "Hat": [0.012, 0.012, 0.012]}},
+  "farmer": {"file": "UltimateModularCharacters/SK_Farmer.usda", "team": ["Red"]},
+  "king": {"file": "UltimateModularCharacters/SK_King.usda", "team": ["Blue"]}
+}

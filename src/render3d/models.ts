@@ -408,7 +408,7 @@ function packUnit(type: string, embarked: boolean, pack: Pack): Model | null {
 }
 
 /** Catapulta procedural detalhada: chassi, rodas com raios, cavaletes, braço com cesto e pedra. */
-function catapult(k: Kit): void {
+export function catapult(k: Kit): void {
   const W = '#7a5532';
   const D = '#4a3320';
   k.box(5.2, 1, 11, W, -2.6, 1.6, 0);
@@ -441,7 +441,7 @@ function catapult(k: Kit): void {
 }
 
 /** Encouraçado procedural: casco blindado, castelo, chaminés, torres de canhão e mastro. */
-function ironclad(k: Kit): void {
+export function ironclad(k: Kit): void {
   const HULL = '#4c5156';
   const DECK = '#6d7278';
   k.box(6.4, 2.6, 18, HULL, 0, -1.4, 0);

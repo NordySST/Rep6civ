@@ -15,6 +15,7 @@ npm run build      # typecheck + build de produção em dist/
 npm run preview    # serve dist/ (necessário para testar o service worker)
 npm run portraits  # regenera public/leaders/<civ>.webp (retratos) a partir da cena 3D dos líderes
 python3 scripts/convert-leaders.py <quaternius-stage>/models scripts/leaders.json  # refaz public/leaders/leaders.*
+python3 scripts/convert-leaders.py <quaternius-stage>/models scripts/rigs.json public/models rigs  # corpos animados das unidades
 node scripts/make-icons.mjs   # regenera os PNGs do PWA a partir de public/icons/icon.svg
 python3 scripts/convert-usda.py <quaternius-stage>/models scripts/models.json  # refaz public/models/pack.*
 npm run e2e:gestures   # com `npm run preview -- --port 4175` rodando: testa pinça/arrasto com toques reais (CDP)
@@ -63,7 +64,8 @@ src/
            world.ts (malhas: terreno em blocos, água, rios, árvores, cidades), models.ts
            (miniaturas low-poly das unidades, `Kit` de primitivas), structures.ts (melhorias,
            distritos, maravilhas, acampamentos), landmarks.ts (recursos e maravilhas naturais), pack.ts (modelos importados) e renderer3d.ts
-           (câmera inclinada, toque por raio, unidades 3D, figuras em pé); leaders.ts (personagens
+           (câmera inclinada, toque por raio, unidades 3D, figuras em pé); unitRig.ts (unidades
+           animadas com esqueleto); leaders.ts (personagens
            com esqueleto e poses) e leaderScene.ts (tela do líder e retratos).
   ui/      DOM/HUD: app.ts (controlador), input.ts (toque/pinça/arrastar/roda),
            menus.ts (novo jogo, salvar/carregar), strings.ts (todos os textos pt-BR), dom.ts,
@@ -664,6 +666,36 @@ tests/     Vitest para as regras (hex, rng, mapgen, jogo/movimento/névoa, save,
   de novo = evitar em vermelho riscado, de novo = neutro). Save v10 (migração 9→10: foco
   antigo `'food'|'production'|'gold'` → `{ [rendimento]: 1 }`, `'balanced'` → `{}`).
 - Testes: `tests/explore-production.test.ts`.
+
+### Visual — Unidades animadas (esqueleto)
+
+- Corpos com esqueleto em `public/models/rigs.{bin,json}` (`scripts/rigs.json` →
+  `convert-leaders.py … public/models rigs`): cavaleiro (soldados), cavalo, trabalhador,
+  fazendeiro, senhor de cartola, monge, mago, inquisidor e rei — mesmo formato dos líderes.
+  Carregado junto com o pack (`loadSkinPack('./models/', 'rigs')`).
+- `render3d/unitRig.ts`: `buildUnitTemplate` monta cada unidade como **um** `SkinnedMesh`
+  (uma chamada de desenho): osso 0 = raiz da unidade (peças fixas: carroça, casco, catapulta,
+  tanque), um osso-raiz por figura e o esqueleto do corpo abaixo dele. Ligação correta: a
+  inversa de cada osso vem da `inverseBind` do arquivo (a pose de repouso do cavaleiro já é
+  de braços baixados). Armas/escudos/capacetes do pack são posicionados na pose de descanso
+  e presos ao osso da mão/cabeça (seguem os gestos). Cavaleiros montados: `mount` põe o
+  quadril (pose `seated`) sobre o lombo do cavalo e faz a figura filha do osso `Back`.
+  Geometria facetada com as cores da civilização assadas, em cache por dono
+  (`geometryFor`); `instantiate` cria ossos por unidade.
+- `animateUnit(inst, rigs, mode, t, now, seed)`: poses por direção dos ossos (`solvePose`,
+  em cache por corpo) misturadas por esfera. Modos: `idle` (respira, olha em volta; cavalo
+  mexe pescoço e cauda), `walk` (braços e pernas alternados, pulo leve; cavalo a galope),
+  `attack` (por estilo: clava/espada/machado de cima para baixo, lança em estocada;
+  cavaleiro golpeia e o cavalo empina), `shoot` (arco puxa a corda, mosquete mira e recua,
+  funda gira), `hit` (susto), `die` (cai de costas; cavalo tomba de lado). Navios balançam;
+  catapulta/tanque tremem ao agir. Figuras do esquadrão têm fase própria.
+- Efeitos (`ui/fx.ts`): `FxFrame.unitActions` (investida → `attack`, tremor → `hit`,
+  `fx.shoot` → `shoot`, agendado antes do projétil) e fantasmas com `id`/`die`; a visão 3D
+  mostra o fantasma caindo e sumindo (`updateGhosts`). Andar = posição animada mudou no
+  quadro. Com unidades animadas na tela, `wantsFrame` pede ~30 quadros/s (alta) ou ~20
+  (baixa), só com a preferência Animações ligada. Sem o pacote, usa os modelos fixos.
+- Testes: `tests/unitRig.test.ts` (montagem, pesos, montaria, animações sem NaN, gestos
+  mexem braços/pernas).
 
 ## Plano das 8 etapas
 
