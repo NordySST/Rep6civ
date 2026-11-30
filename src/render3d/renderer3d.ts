@@ -8,6 +8,8 @@ import { createSharedUniforms, depthMaterialFor, patchMaterial, type SharedUnifo
 import { TerrainField, WATER_LEVEL } from './terrain';
 import { buildCities, buildCitiesPack, buildRivers, buildTerrain, buildTrees, buildTreesPack, buildWater, citySignature } from './world';
 import { loadPack, type Pack } from './pack';
+import { loadSkinPack, type LeaderPack } from './leaders';
+import { animateUnit, buildUnitTemplate, instantiate, type UnitInstance, type UnitMode, type UnitTemplate } from './unitRig';
 import { unitModel, type Model } from './models';
 import { buildStructures, buildStructuresPack, structureSignature } from './structures';
 import { buildLandmarks, landmarkSignature } from './landmarks';
@@ -72,7 +74,15 @@ export class Renderer3D implements MapView {
   private lastReveal = false;
   /** Unidades em miniatura (uma cópia, na volta mais próxima da câmera). */
   private unitLayer = new THREE.Group();
-  private unitObjs = new Map<number, { obj: THREE.Group; key: string; x: number; z: number; yaw: number }>();
+  private unitObjs = new Map<number, { obj: THREE.Group; key: string; x: number; z: number; yaw: number; inst?: UnitInstance; walkUntil?: number }>();
+  /** Corpos com esqueleto das unidades (public/models/rigs.*) e unidades montadas a partir deles. */
+  private rigs: LeaderPack | null = null;
+  private rigTemplates = new Map<string, UnitTemplate | null>();
+  private rigMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  /** Unidades destruídas caindo (por id do efeito). */
+  private ghostObjs = new Map<number, { obj: THREE.Group; inst?: UnitInstance; mats: THREE.Material[]; yaw: number }>();
+  /** Há unidades animadas na tela (pede quadros para a respiração/passos). */
+  private animatedUnits = false;
   private models = new Map<string, Model>();
   private teamMats = new Map<string, THREE.MeshLambertMaterial>();
   private unitMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
@@ -154,9 +164,11 @@ export class Renderer3D implements MapView {
     this.depthTerrain = depthMaterialFor(this.uniforms, 'terrain');
     this.depthSink = depthMaterialFor(this.uniforms, 'sink');
     // modelos importados (Quaternius, CC0): ao chegarem, refaz cidades, árvores e unidades
-    void loadPack().then((pack) => {
+    void Promise.all([loadPack(), loadSkinPack('./models/', 'rigs')]).then(([pack, rigs]) => {
       if (!pack || this.disposed) return;
       this.pack = pack;
+      this.rigs = rigs;
+      this.rigTemplates.clear();
       this.models.clear();
       for (const rec of this.unitObjs.values()) this.unitLayer.remove(rec.obj);
       this.unitObjs.clear();
@@ -224,6 +236,7 @@ export class Renderer3D implements MapView {
     }
     this.teamMats.forEach((m) => m.dispose());
     this.unitMat.dispose();
+    this.rigMat.dispose();
     this.decalTex.dispose();
     this.uniforms.uFogTex.value.dispose();
     this.gl.dispose();
@@ -267,6 +280,7 @@ export class Renderer3D implements MapView {
 
   /** Em alta qualidade a água e as nuvens se mexem: pede ~20 quadros/s. */
   wantsFrame(now: number): boolean {
+    if (this.animatedUnits) return now - this.lastFrame > (this.quality === 'high' ? 33 : 50);
     return this.quality === 'high' && now - this.lastFrame > 50;
   }
 
@@ -553,6 +567,22 @@ export class Renderer3D implements MapView {
     return m;
   }
 
+  /** Unidade com esqueleto (animada) ou null para usar o modelo fixo. */
+  private rigTemplate(type: string, embarked: boolean): UnitTemplate | null {
+    if (!this.rigs || !this.pack) return null;
+    const key = `${type}${embarked ? '@boat' : ''}`;
+    if (!this.rigTemplates.has(key)) {
+      let t: UnitTemplate | null = null;
+      try {
+        t = buildUnitTemplate(type, embarked, this.rigs, this.pack);
+      } catch {
+        t = null;
+      }
+      this.rigTemplates.set(key, t);
+    }
+    return this.rigTemplates.get(key) ?? null;
+  }
+
   private model(type: string, embarked: boolean): Model {
     const key = `${type}${embarked ? '@boat' : ''}`;
     let m = this.models.get(key);
@@ -574,6 +604,7 @@ export class Renderer3D implements MapView {
       byTile.set(u.pos, [...(byTile.get(u.pos) ?? []), u]);
     }
     let selPos: { x: number; z: number } | null = null;
+    let anyRig = false;
     for (const [pos, units] of byTile) {
       units.sort((a, b) => (UNITS[a.type].class === 'civilian' ? -1 : 1) - (UNITS[b.type].class === 'civilian' ? -1 : 1));
       const c = nearCenter(state, pos, { x: cam.x, y: cam.y });
@@ -591,13 +622,21 @@ export class Renderer3D implements MapView {
         let rec = this.unitObjs.get(u.id);
         if (!rec || rec.key !== key) {
           if (rec) this.unitLayer.remove(rec.obj);
-          const m = this.model(u.type, embarked);
-          const obj = new THREE.Group();
-          if (m.neutral) obj.add(new THREE.Mesh(m.neutral, this.unitMat));
-          if (m.team) obj.add(new THREE.Mesh(m.team, this.teamMat(u.owner, state)));
-          obj.traverse((o) => (o.castShadow = true));
+          const tpl = this.rigTemplate(u.type, embarked);
+          let obj: THREE.Group;
+          let inst: UnitInstance | undefined;
+          if (tpl) {
+            inst = instantiate(tpl, CIV_BY_ID[state.players[u.owner]?.civId]?.color ?? '#888888', this.rigMat);
+            obj = inst.object;
+          } else {
+            const m = this.model(u.type, embarked);
+            obj = new THREE.Group();
+            if (m.neutral) obj.add(new THREE.Mesh(m.neutral, this.unitMat));
+            if (m.team) obj.add(new THREE.Mesh(m.team, this.teamMat(u.owner, state)));
+            obj.traverse((o) => (o.castShadow = true));
+          }
           const yaw = 0.35 - 0.7 * ((u.id * 0.618) % 1);
-          rec = { obj, key, x, z, yaw };
+          rec = { obj, key, x, z, yaw, inst };
           this.unitObjs.set(u.id, rec);
           this.unitLayer.add(obj);
         }
@@ -605,6 +644,8 @@ export class Renderer3D implements MapView {
         const dx = x - rec.x;
         const dz = z - rec.z;
         if (Math.hypot(dx, dz) > 0.4 && Math.hypot(dx, dz) < 200) rec.yaw = Math.atan2(dx, dz);
+        const now = performance.now();
+        if (anim && Math.hypot(dx, dz) > 0.02 && Math.hypot(dx, dz) < 200) rec.walkUntil = now + 140;
         rec.x = x;
         rec.z = z;
         const sea = water || UNITS[u.type].domain === 'sea';
@@ -612,6 +653,12 @@ export class Renderer3D implements MapView {
         rec.obj.position.set(x, y, z);
         rec.obj.rotation.y = rec.yaw;
         rec.obj.scale.setScalar(UNITS[u.type].domain === 'sea' || embarked ? 1.9 : 1.75);
+        if (rec.inst && this.rigs) {
+          const act = overlay.unitActions?.get(u.id);
+          const mode: UnitMode = act ? act.kind : (rec.walkUntil ?? 0) > now ? 'walk' : 'idle';
+          animateUnit(rec.inst, this.rigs, mode, act?.t ?? 0, now, (u.id * 0.731) % 1);
+          anyRig = true;
+        }
         shown.add(u.id);
         if (u.id === overlay.selectedUnitId) selPos = { x, z };
       });
@@ -621,6 +668,8 @@ export class Renderer3D implements MapView {
       this.unitLayer.remove(rec.obj);
       this.unitObjs.delete(id);
     }
+    this.animatedUnits = anyRig;
+    this.updateGhosts(state, cam, overlay);
     // anel pulsante sob a unidade selecionada
     const sp = selPos as { x: number; z: number } | null;
     this.selRing.visible = !!sp;
@@ -629,6 +678,63 @@ export class Renderer3D implements MapView {
       this.selRing.position.set(sp.x, Math.max(this.groundY(sp.x, sp.z), WATER_LEVEL) + 0.8, sp.z);
       this.selRing.scale.setScalar(1 + 0.06 * ph);
       (this.selRing.material as THREE.MeshBasicMaterial).opacity = 0.65 + 0.25 * ph;
+    }
+  }
+
+  /** Unidades destruídas: caem (com esqueleto) ou tombam, e somem aos poucos. */
+  private updateGhosts(state: GameState, cam: Camera, overlay: Overlay): void {
+    const P = state.map.wrap ? worldPeriod(state) : 0;
+    const live = new Set<number>();
+    for (const g of overlay.ghosts ?? []) {
+      if (g.id === undefined || !state.players[g.owner]) continue;
+      live.add(g.id);
+      let rec = this.ghostObjs.get(g.id);
+      if (!rec) {
+        const tpl = this.rigTemplate(g.type, false);
+        const mats: THREE.Material[] = [];
+        const fade = (m: THREE.Material) => {
+          const c = m.clone();
+          c.transparent = true;
+          mats.push(c);
+          return c;
+        };
+        let obj: THREE.Group;
+        let inst: UnitInstance | undefined;
+        if (tpl) {
+          inst = instantiate(tpl, CIV_BY_ID[state.players[g.owner]?.civId]?.color ?? '#888888', fade(this.rigMat));
+          obj = inst.object;
+        } else {
+          const m = this.model(g.type, false);
+          obj = new THREE.Group();
+          if (m.neutral) obj.add(new THREE.Mesh(m.neutral, fade(this.unitMat)));
+          if (m.team) obj.add(new THREE.Mesh(m.team, fade(this.teamMat(g.owner, state))));
+        }
+        rec = { obj, inst, mats, yaw: 0.35 - 0.7 * ((g.id * 0.618) % 1) };
+        this.ghostObjs.set(g.id, rec);
+        this.unitLayer.add(obj);
+      }
+      let x = g.x;
+      if (P) {
+        while (x - cam.x > P / 2) x -= P;
+        while (cam.x - x > P / 2) x += P;
+      }
+      const sea = UNITS[g.type]?.domain === 'sea';
+      rec.obj.position.set(x, sea ? WATER_LEVEL + 0.6 : this.groundY(x, g.y) - 0.2, g.y + 2);
+      rec.obj.rotation.y = rec.yaw;
+      rec.obj.scale.setScalar(sea ? 1.9 : 1.75);
+      const die = g.die ?? 0;
+      if (rec.inst && this.rigs) animateUnit(rec.inst, this.rigs, die > 0 ? 'die' : 'idle', die, performance.now(), (g.id * 0.37) % 1);
+      else {
+        rec.obj.rotation.z = die * 1.2;
+        rec.obj.position.y -= die * 3;
+      }
+      for (const m of rec.mats) (m as THREE.Material & { opacity: number }).opacity = Math.max(0, g.alpha);
+    }
+    for (const [id, rec] of this.ghostObjs) {
+      if (live.has(id)) continue;
+      this.unitLayer.remove(rec.obj);
+      for (const m of rec.mats) m.dispose();
+      this.ghostObjs.delete(id);
     }
   }
 
